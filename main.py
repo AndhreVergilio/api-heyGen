@@ -15,6 +15,20 @@ import subprocess
 import os
 import sys
 import requests
+import pathlib
+
+python_file_path = pathlib.Path(__file__).parent.resolve()
+data_folder_path = python_file_path / "data"
+wav_folder_path = str(python_file_path) + "/data" + "/wav"
+json_folder_path = str(python_file_path) + "/data" + "/json"
+
+try:
+    os.chdir(str(python_file_path) + "/data")
+except FileNotFoundError:
+    os.mkdir(str(python_file_path) + "/data")
+    os.mkdir(str(python_file_path) + "/data" + "/wav")
+    os.mkdir(str(python_file_path) + "/data" + "/json")
+    os.chdir(str(python_file_path) + "/data")
 
 create_table = """ CREATE TABLE IF NOT EXISTS records_api (
 id TEXT PRIMARY KEY,
@@ -42,13 +56,15 @@ class InterfaceSelenium:
         self.logged_in = False
         self.active_tabs = []
 
-    def return_error(self, tipo: enumerate[Exception]):
+    @staticmethod
+    def return_error(tipo: enumerate[Exception]):
         if tipo == "Login":
             pass
 
     async def login (self):
 
         self.driver.get(self.login_page)
+        self.driver.implicitly_wait(5)
         try:
             email_box = self.driver.find_element(By.ID, "email")
             login_email_box = WebDriverWait(self.driver, 50).until(EC.presence_of_element_located((By.ID, "email")))
@@ -58,8 +74,8 @@ class InterfaceSelenium:
             try:
                 login_email = self.driver.find_element(By.XPATH, "//button[contains(., 'Continue')]")
                 login_email_button = WebDriverWait(self.driver, 50).until(EC.element_to_be_clickable(login_email))
-                # driver.execute_script("arguments[0].click();", login_email_button)
-                login_email_button.click()
+                self.driver.execute_script("arguments[0].click();", login_email_button)
+                # login_email_button.click()
 
             finally:
                 login_password_box = self.driver.find_element(By.ID, "password")
@@ -86,13 +102,17 @@ class RequestsSelenium(InterfaceSelenium):
 
 
      def __init__(self, login_page, username, password, request_page):
-        self.download_folder = "F:\\Downloads\\selenium"
+        self.download_folder = str(pathlib.Path(__file__).parent.resolve()) + "/data" + "/json"
         prefs = {
         "download.default_directory": self.download_folder,
         "download.directory_upgrade": True,
         "download.prompt_for_download": False,}
         chromeOptions = ChromeOptions()
-        chromeOptions.add_argument("--headless=new")
+        chromeOptions.add_argument("--headless")
+        chromeOptions.add_argument("--ignore-certificate-errors")
+        chromeOptions.add_argument("--allow-running-insecure-content")
+        chromeOptions.add_argument("--window-size=1920x1080")
+        chromeOptions.add_argument("--user-agent=Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/92.0.4515.159 Safari/537.36")
         chromeOptions.add_experimental_option("prefs", prefs)
         self.driver = webdriver.Chrome(options=chromeOptions)
         self.login_page = login_page
@@ -201,6 +221,7 @@ class RequestsSelenium(InterfaceSelenium):
             time.sleep(2)
             self.driver.execute_script("arguments[0].click();", generate_button)
             time.sleep(10)
+            self.driver.close()
 
      def latest_file_in_folder(self, folder):
          if sys.platform.startswith("win"):
@@ -247,8 +268,6 @@ def read_json_stream(file_path):
      print(f"File not found: {file_path}")
      return []
 
-
-# chrome_options.add_argument("--headless=new")
 app = FastAPI()
 
 class Payload(BaseModel):
@@ -296,7 +315,7 @@ async def update_item(item: Payload):
     audio_json = read_json_stream(new_interface.get_file())
     print(audio_json[-1]['audio_url'])
     url = audio_json[-1]['audio_url']
-    save_path = f"F:\\Downloads\\wavs\\{request_id}.wav"
+    save_path = f"{wav_folder_path}/{request_id}.wav"
     try:
         with requests.get(url, stream=True) as response:
             response.raise_for_status()
@@ -317,10 +336,10 @@ async def update_item(item: Payload):
 
 @app.get("/download/")
 async def download(request_id: str):
-    abs_file = os.path.join("F:\\Downloads\\wavs\\", request_id + ".wav")
+    abs_file = os.path.join(wav_folder_path, request_id + ".wav")
     print(f"Downloading {abs_file}")
     if not os.path.exists(abs_file):
-        raise HTTPException(status_code=404, detail="Audio file not found")
+        raise HTTPException(status_code=404, detail="Arquivo wav não encontrado")
 
     return FileResponse(
         path=abs_file,
